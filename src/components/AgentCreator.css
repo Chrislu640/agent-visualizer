@@ -1,0 +1,164 @@
+/* Agent Creator - 创建代理弹窗 */
+
+.agent-creator-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  backdrop-filter: blur(4px);
+}
+
+.agent-creator {
+  background: rgba(248, 243, 233, 0.98);
+  border: 1px solid rgba(90, 74, 58, 0.12);
+  border-radius: var(--radius-xl);
+  width: 400px;
+  max-width: 90vw;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+}
+
+.creator-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: var(--space-lg) 20px;
+  border-bottom: 1px solid rgba(90, 74, 58, 0.1);
+}
+
+.creator-header h3 {
+  margin: 0;
+  color: #4a3a2a;
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.close-btn {
+  background: transparent;
+  border: none;
+  color: var(--color-text-muted);
+  font-size: 1.5rem;
+  cursor: pointer;
+  padding: var(--space-xs) var(--space-sm);
+  line-height: 1;
+  transition: color var(--transition-normal);
+}
+
+.close-btn:hover {
+  color: #4a3a2a;
+}
+
+.agent-creator form {
+  padding: 20px;
+}
+
+.form-group {
+  margin-bottom: var(--space-lg);
+}
+
+.form-group label {
+  display: block;
+  color: var(--color-text-secondary);
+  font-size: 0.85rem;
+  font-weight: 500;
+  margin-bottom: 6px;
+}
+
+.form-group input,
+.form-group select {
+  width: 100%;
+  padding: 10px var(--space-md);
+  background: rgba(90, 74, 58, 0.06);
+  border: 1px solid rgba(90, 74, 58, 0.15);
+  border-radius: var(--radius-md);
+  color: #4a3a2a;
+  font-size: 0.9rem;
+  transition: all var(--transition-normal);
+}
+
+.form-group input::placeholder {
+  color: var(--color-text-hint);
+}
+
+.form-group input:focus,
+.form-group select:focus {
+  outline: none;
+  border-color: rgba(160, 128, 96, 0.35);
+  background: rgba(90, 74, 58, 0.1);
+}
+
+.form-group select {
+  cursor: pointer;
+}
+
+.form-group select option {
+  background: var(--color-bg-tertiary);
+  color: #4a3a2a;
+}
+
+.form-group small {
+  display: block;
+  color: var(--color-text-hint);
+  font-size: 0.75rem;
+  margin-top: var(--space-xs);
+}
+
+.error-message {
+  background: rgba(255, 71, 87, 0.1);
+  border: 1px solid rgba(255, 71, 87, 0.3);
+  border-radius: var(--radius-md);
+  padding: 10px var(--space-md);
+  color: rgba(255, 71, 87, 0.9);
+  font-size: 0.85rem;
+  margin-bottom: var(--space-lg);
+}
+
+.form-actions {
+  display: flex;
+  gap: var(--space-md);
+  justify-content: flex-end;
+  margin-top: 20px;
+}
+
+.cancel-btn,
+.submit-btn {
+  padding: 10px 20px;
+  border-radius: var(--radius-md);
+  font-size: 0.9rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all var(--transition-normal);
+}
+
+.cancel-btn {
+  background: transparent;
+  border: 1px solid rgba(90, 74, 58, 0.18);
+  color: var(--color-text-secondary);
+}
+
+.cancel-btn:hover {
+  background: rgba(90, 74, 58, 0.06);
+  border-color: rgba(90, 74, 58, 0.25);
+  color: #4a3a2a;
+}
+
+.submit-btn {
+  background: var(--color-accent-primary);
+  border: none;
+  color: var(--color-bg-primary);
+}
+
+.submit-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 2px 8px rgba(201, 168, 124, 0.15);
+}
+
+.submit-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

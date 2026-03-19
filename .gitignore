@@ -1,0 +1,47 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+dist-electron/
+release/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+npm-debug.log*
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Cache
+.cache/
+.parcel-cache/
+
+# Test
+coverage/
+
+# Misc
+*.dmg
+*.dmg.blockmap
+
+# Screenshots
+screenshot*.png
+
+# Local config
+.agent/
+.agents/
+.claude/
+skills/
+skills-lock.json

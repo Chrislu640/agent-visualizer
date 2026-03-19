@@ -1,0 +1,264 @@
+/* Agent Editor - 代理设置编辑弹窗 */
+
+.agent-editor-overlay {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background: rgba(0, 0, 0, 0.7);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  backdrop-filter: blur(4px);
+}
+
+.agent-editor {
+  background: rgba(248, 243, 233, 0.98);
+  border: 1px solid rgba(90, 74, 58, 0.12);
+  border-radius: var(--radius-xl);
+  width: 700px;
+  max-width: 90vw;
+  max-height: 85vh;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.5);
+}
+
+.editor-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: var(--space-lg) 20px;
+  border-bottom: 1px solid rgba(90, 74, 58, 0.1);
+  flex-shrink: 0;
+}
+
+.editor-header h3 {
+  margin: 0;
+  color: #4a3a2a;
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.editor-content {
+  padding: 20px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.editor-section {
+  margin-bottom: var(--space-xl);
+}
+
+.editor-section h4 {
+  margin: 0 0 var(--space-md) 0;
+  color: var(--color-text-secondary);
+  font-size: 0.9rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.editor-section .form-group {
+  margin-bottom: var(--space-md);
+}
+
+.editor-section .form-group label {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+  margin-bottom: 6px;
+}
+
+.editor-section .form-group input,
+.editor-section .form-group select {
+  width: 100%;
+  padding: 10px var(--space-md);
+  background: rgba(90, 74, 58, 0.06);
+  border: 1px solid rgba(90, 74, 58, 0.15);
+  border-radius: var(--radius-md);
+  color: #4a3a2a;
+  font-size: 0.9rem;
+  transition: all var(--transition-normal);
+}
+
+.editor-section .form-group input:focus,
+.editor-section .form-group select:focus {
+  outline: none;
+  border-color: rgba(160, 128, 96, 0.35);
+  background: rgba(90, 74, 58, 0.1);
+}
+
+.editor-section .form-group select option {
+  background: var(--color-bg-tertiary);
+  color: #4a3a2a;
+}
+
+.save-btn {
+  padding: 10px 20px;
+  background: var(--color-accent-primary);
+  border: none;
+  border-radius: var(--radius-md);
+  color: var(--color-bg-primary);
+  font-size: 0.9rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all var(--transition-normal);
+}
+
+.save-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  box-shadow: 0 2px 8px rgba(201, 168, 124, 0.2);
+}
+
+.save-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* 文档列表 */
+.document-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+  margin-bottom: var(--space-lg);
+}
+
+.doc-item {
+  padding: var(--space-sm) 14px;
+  background: rgba(90, 74, 58, 0.06);
+  border: 1px solid rgba(90, 74, 58, 0.12);
+  border-radius: var(--radius-md);
+  color: var(--color-text-secondary);
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: all var(--transition-normal);
+}
+
+.doc-item:hover {
+  background: rgba(90, 74, 58, 0.1);
+  border-color: rgba(160, 128, 96, 0.25);
+}
+
+.doc-item.active {
+  background: rgba(160, 128, 96, 0.12);
+  border-color: rgba(160, 128, 96, 0.35);
+  color: var(--color-accent-primary);
+}
+
+.doc-item.not-exists {
+  opacity: 0.6;
+  border-style: dashed;
+}
+
+.doc-size {
+  font-size: 0.75rem;
+  opacity: 0.5;
+  margin-left: 6px;
+}
+
+.add-doc-btn {
+  padding: var(--space-sm) 14px;
+  background: transparent;
+  border: 1px dashed rgba(255, 255, 255, 0.2);
+  border-radius: var(--radius-md);
+  color: var(--color-text-muted);
+  font-size: 0.85rem;
+  cursor: pointer;
+  transition: all var(--transition-normal);
+}
+
+.add-doc-btn:hover {
+  border-color: rgba(0, 217, 255, 0.4);
+  color: var(--color-accent-primary);
+}
+
+.new-doc-input {
+  display: flex;
+  gap: var(--space-sm);
+  align-items: center;
+}
+
+.new-doc-input input {
+  padding: var(--space-sm) var(--space-md);
+  background: rgba(90, 74, 58, 0.06);
+  border: 1px solid rgba(90, 74, 58, 0.15);
+  border-radius: var(--radius-sm);
+  color: #4a3a2a;
+  font-size: 0.85rem;
+  width: 150px;
+}
+
+.new-doc-input button {
+  padding: var(--space-sm) var(--space-md);
+  border-radius: var(--radius-sm);
+  font-size: 0.8rem;
+  cursor: pointer;
+  transition: all var(--transition-normal);
+}
+
+.new-doc-input button:first-of-type {
+  background: rgba(160, 128, 96, 0.15);
+  border: 1px solid rgba(160, 128, 96, 0.25);
+  color: var(--color-accent-primary);
+}
+
+.new-doc-input button:last-of-type {
+  background: transparent;
+  border: 1px solid rgba(90, 74, 58, 0.18);
+  color: var(--color-text-muted);
+}
+
+/* 文档编辑器 */
+.document-editor {
+  background: rgba(90, 74, 58, 0.05);
+  border: 1px solid rgba(90, 74, 58, 0.1);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.doc-header {
+  padding: 10px 14px;
+  background: rgba(90, 74, 58, 0.05);
+  border-bottom: 1px solid rgba(90, 74, 58, 0.08);
+  color: var(--color-text-muted);
+  font-size: 0.8rem;
+  font-family: 'SF Mono', Monaco, monospace;
+}
+
+.document-editor textarea {
+  width: 100%;
+  min-height: 250px;
+  padding: 14px;
+  background: transparent;
+  border: none;
+  color: #4a3a2a;
+  font-size: 0.9rem;
+  font-family: 'SF Mono', Monaco, monospace;
+  line-height: 1.6;
+  resize: vertical;
+}
+
+.document-editor textarea:focus {
+  outline: none;
+}
+
+.document-editor textarea::placeholder {
+  color: var(--color-text-hint);
+}
+
+.document-editor .save-btn {
+  margin: var(--space-md);
+}
+
+.error-message {
+  background: rgba(255, 71, 87, 0.1);
+  border: 1px solid rgba(255, 71, 87, 0.3);
+  border-radius: var(--radius-md);
+  padding: 10px var(--space-md);
+  color: rgba(255, 71, 87, 0.9);
+  font-size: 0.85rem;
+  margin-top: var(--space-lg);
+}
