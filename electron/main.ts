@@ -4,6 +4,8 @@ import fs from 'fs'
 import os from 'os'
 
 const OPENCLAW_PATH = join(os.homedir(), '.openclaw')
+const GATEWAY_WS_URL = 'ws://127.0.0.1:18789/'
+const GATEWAY_ALLOWED_ORIGIN = 'http://127.0.0.1:18789'
 
 let mainWindow: BrowserWindow | null = null
 let logWatcher: fs.FSWatcher | null = null
@@ -28,6 +30,20 @@ function createWindow() {
   } else {
     mainWindow.loadFile(join(__dirname, '../dist/index.html'))
   }
+
+  // OpenClaw gateway rejects file:// origins for its control WebSocket.
+  // Rewrite the handshake Origin to the gateway host so the packaged Electron app
+  // can subscribe to agent events just like the official control UI.
+  mainWindow.webContents.session.webRequest.onBeforeSendHeaders(
+    { urls: [GATEWAY_WS_URL] },
+    (details, callback) => {
+      const headers = {
+        ...details.requestHeaders,
+        Origin: GATEWAY_ALLOWED_ORIGIN
+      }
+      callback({ requestHeaders: headers })
+    }
+  )
 
   mainWindow.on('closed', () => {
     mainWindow = null
@@ -123,6 +139,28 @@ function parseGatewayLog(lines: number = 100) {
   }
 }
 
+function readDeviceIdentity() {
+  try {
+    const devicePath = join(OPENCLAW_PATH, 'identity', 'device.json')
+    const deviceAuthPath = join(OPENCLAW_PATH, 'identity', 'device-auth.json')
+
+    const device = JSON.parse(fs.readFileSync(devicePath, 'utf-8'))
+    const deviceAuth = JSON.parse(fs.readFileSync(deviceAuthPath, 'utf-8'))
+    const operatorToken = deviceAuth.tokens?.operator || {}
+
+    return {
+      deviceId: device.deviceId,
+      publicKeyPem: device.publicKeyPem,
+      privateKeyPem: device.privateKeyPem,
+      token: operatorToken.token || '',
+      scopes: operatorToken.scopes || ['operator.admin']
+    }
+  } catch (error) {
+    console.error('Failed to read device identity:', error)
+    return null
+  }
+}
+
 // 设置文件监听
 function setupWatchers() {
   const logPath = join(OPENCLAW_PATH, 'logs', 'gateway.log')
@@ -182,6 +220,10 @@ ipcMain.handle('get-gateway-logs', (_, lines: number = 100) => {
 ipcMain.handle('watch-logs', () => {
   setupWatchers()
   return true
+})
+
+ipcMain.handle('get-device-identity', () => {
+  return readDeviceIdentity()
 })
 
 // 打开本地文件或目录
@@ -598,6 +640,69 @@ ipcMain.handle('set-agent-document', async (_, agentId: string, docName: string,
     console.error('Failed to set agent document:', error)
     return { success: false, error: String(error) }
   }
+})
+
+// ========== 文生图 API ==========
+
+import { listImages, deleteImage, GeneratedImage } from './image-storage'
+import {
+  checkAuth,
+  openLoginWindow,
+  generateImage
+} from './gemini-automation'
+
+// 优化提示词（通过 Agent）
+ipcMain.handle('text-to-image:optimize', async (_, agentId: string, description: string) => {
+  try {
+    // 这里需要调用 Agent 来优化提示词
+    // 由于这需要通过 WebSocket 与 Agent 通信，我们暂时返回一个简单的优化版本
+    // 实际实现中应该调用 Agent 的 API
+
+    // 简单的提示词优化
+    const optimizedPrompt = `Create an image: ${description}. High quality, detailed, professional.`
+
+    return { success: true, optimizedPrompt }
+  } catch (error) {
+    console.error('Failed to optimize prompt:', error)
+    return { success: false, error: String(error) }
+  }
+})
+
+// 执行图片生成
+ipcMain.handle('text-to-image:generate', async (_, prompt: string, originalDescription: string) => {
+  try {
+    const result = await generateImage(prompt, originalDescription, (message) => {
+      // 发送进度更新到渲染进程
+      if (mainWindow) {
+        mainWindow.webContents.send('text-to-image:progress', message)
+      }
+    })
+
+    return result
+  } catch (error) {
+    console.error('Failed to generate image:', error)
+    return { success: false, error: String(error) }
+  }
+})
+
+// 获取历史图片列表
+ipcMain.handle('text-to-image:list', async () => {
+  return listImages()
+})
+
+// 删除图片
+ipcMain.handle('text-to-image:delete', async (_, id: string) => {
+  return deleteImage(id)
+})
+
+// 检查 Gemini 登录状态
+ipcMain.handle('text-to-image:check-auth', async () => {
+  return await checkAuth()
+})
+
+// 准备受控 Chrome 会话
+ipcMain.handle('text-to-image:open-login', async () => {
+  return await openLoginWindow()
 })
 
 app.whenReady().then(() => {

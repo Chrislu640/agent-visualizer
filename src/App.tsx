@@ -3,10 +3,13 @@ import PixelAgentGraph from './PixelAgentGraph'
 import Sidebar from './Sidebar'
 import ChatPanel from './components/ChatPanel'
 import Dashboard from './components/Dashboard'
+import TextToImage from './components/TextToImage'
 import { browserAPI } from './browser-api'
 import { getGatewayClient, AgentEvent } from './websocket-client'
 import type { Agent, SessionData, SubagentRun } from './types'
 import './App.css'
+
+type AppView = 'workspace' | 'text-to-image'
 
 function App() {
   const [agents, setAgents] = useState<Agent[]>([])
@@ -15,6 +18,7 @@ function App() {
   const [selectedAgent, setSelectedAgent] = useState<string | null>(null)
   const [isElectron, setIsElectron] = useState(false)
   const [showDashboard, setShowDashboard] = useState(false)
+  const [currentView, setCurrentView] = useState<AppView>('workspace')
 
   const loadData = useCallback(async () => {
     try {
@@ -81,8 +85,27 @@ function App() {
       })
     }
 
-    // 监听 agent 事件用于通知
     const client = getGatewayClient()
+    let reconnectTimer: ReturnType<typeof setInterval> | null = null
+
+    const ensureGatewayConnection = async () => {
+      if (client.isConnected()) {
+        return
+      }
+
+      try {
+        await client.connect()
+      } catch (error) {
+        console.error('Failed to connect to OpenClaw gateway:', error)
+      }
+    }
+
+    ensureGatewayConnection()
+    reconnectTimer = setInterval(() => {
+      ensureGatewayConnection()
+    }, 5000)
+
+    // 监听 agent 事件用于通知
     const removeListener = client.addEventListener((event: AgentEvent) => {
       if (event.type === 'lifecycle' && event.phase === 'complete') {
         if ('Notification' in window && Notification.permission === 'granted') {
@@ -95,6 +118,9 @@ function App() {
     })
 
     return () => {
+      if (reconnectTimer) {
+        clearInterval(reconnectTimer)
+      }
       removeListener()
     }
   }, [loadData])
@@ -113,7 +139,18 @@ function App() {
   return (
     <div className="app-container">
       <header className="header">
-        <h1>🤖 OpenClaw Agent Visualizer</h1>
+        <div className="header-title-group">
+          {currentView === 'text-to-image' && (
+            <button
+              className="header-back-btn"
+              onClick={() => setCurrentView('workspace')}
+              title="返回主工作台"
+            >
+              ← 返回主工作台
+            </button>
+          )}
+          <h1>🤖 OpenClaw Agent Visualizer</h1>
+        </div>
         <div className="header-stats">
           <div className="stat-item">
             <span className="stat-value">{agents.length}</span>
@@ -134,14 +171,20 @@ function App() {
           >
             📊
           </button>
+          <button
+            className="dashboard-btn"
+            onClick={() => setCurrentView('text-to-image')}
+            title="文生图"
+          >
+            🎨
+          </button>
         </div>
         {!isElectron && (
           <span className="browser-mode-badge">Browser Mode</span>
         )}
       </header>
 
-      <div className="main-content">
-        {/* 左侧边栏 */}
+      <div className={`main-content ${currentView === 'text-to-image' ? 'main-content-text-to-image' : ''}`}>
         <Sidebar
           agents={agents}
           sessions={sessions}
@@ -151,23 +194,34 @@ function App() {
           onAgentCreated={handleAgentCreated}
         />
 
-        {/* 中间可视化区域 */}
-        <div className="visualization-area">
-          <PixelAgentGraph
-            agents={agents}
-            subagentRuns={subagentRuns}
-            sessions={sessions}
-            selectedAgent={selectedAgent}
-            onAgentSelect={handleAgentSelect}
-          />
-        </div>
+        {currentView === 'workspace' ? (
+          <>
+            <div className="visualization-area">
+              <PixelAgentGraph
+                agents={agents}
+                subagentRuns={subagentRuns}
+                sessions={sessions}
+                selectedAgent={selectedAgent}
+                onAgentSelect={handleAgentSelect}
+              />
+            </div>
 
-        {/* 右侧对话面板 */}
-        <ChatPanel
-          agents={agents}
-          selectedAgentId={selectedAgent}
-          onSelectAgent={handleAgentSelect}
-        />
+            <ChatPanel
+              agents={agents}
+              selectedAgentId={selectedAgent}
+              onSelectAgent={handleAgentSelect}
+            />
+          </>
+        ) : (
+          <div className="page-panel">
+            <TextToImage
+              agents={agents}
+              selectedAgentId={selectedAgent}
+              onSelectAgent={handleAgentSelect}
+              onBack={() => setCurrentView('workspace')}
+            />
+          </div>
+        )}
       </div>
 
       {/* 性能监控面板 */}
@@ -175,6 +229,7 @@ function App() {
         isOpen={showDashboard}
         onClose={() => setShowDashboard(false)}
       />
+
     </div>
   )
 }

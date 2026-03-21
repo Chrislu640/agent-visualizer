@@ -3,7 +3,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter'
 import { oneDark } from 'react-syntax-highlighter/dist/esm/styles/prism'
-import { getGatewayClient } from '../websocket-client'
+import { buildAgentSessionKey, getGatewayClient } from '../websocket-client'
 import { loadAgentConversation, saveAgentConversation, clearAgentConversation, formatAgentSavedTime, deleteMessageFromAgent, exportToMarkdown, exportToJSON, downloadFile } from '../message-storage'
 import type { Agent, Message } from '../types'
 import './ChatPanel.css'
@@ -120,6 +120,7 @@ export default function ChatPanel({ agents, selectedAgentId, onSelectAgent }: Ch
   const responseContentRef = useRef<HTMLDivElement>(null)
   const userScrolledRef = useRef(false)
   const skipNextScrollRef = useRef(false)
+  const activeSessionKeyRef = useRef<string | null>(null)
 
   // 当前agent的消息
   const messages = selectedAgentId ? (messagesByAgent.get(selectedAgentId) || []) : []
@@ -131,6 +132,10 @@ export default function ChatPanel({ agents, selectedAgentId, onSelectAgent }: Ch
   useEffect(() => {
     streamingContentRef.current = streamingContent
   }, [streamingContent])
+
+  useEffect(() => {
+    activeSessionKeyRef.current = selectedAgentId ? buildAgentSessionKey(selectedAgentId) : null
+  }, [selectedAgentId])
 
   // 加载所有agent的历史对话
   useEffect(() => {
@@ -192,6 +197,10 @@ export default function ChatPanel({ agents, selectedAgentId, onSelectAgent }: Ch
     const client = getGatewayClient()
 
     const removeListener = client.addEventListener((event) => {
+      if (!activeSessionKeyRef.current || event.sessionKey !== activeSessionKeyRef.current) {
+        return
+      }
+
       // lifecycle 事件
       if (event.type === 'lifecycle') {
         if (event.phase === 'complete' || event.phase === 'error' || event.phase === 'end') {
