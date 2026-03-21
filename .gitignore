@@ -39,6 +39,11 @@ coverage/
 # Screenshots
 screenshot*.png
 
+# Local generated JS helpers
+/chrome-session-manager.js
+/gemini-automation.js
+/main.js
+
 # Local config
 .agent/
 .agents/

@@ -15,9 +15,44 @@ interface DeviceIdentity {
 
 let deviceIdentity: DeviceIdentity | null = null
 
+function mergeStreamText(currentText: string, incomingText: string): string {
+  if (!incomingText) return currentText
+  if (!currentText) return incomingText
+
+  if (incomingText.startsWith(currentText)) {
+    return incomingText
+  }
+
+  if (currentText.endsWith(incomingText)) {
+    return currentText
+  }
+
+  const maxOverlap = Math.min(currentText.length, incomingText.length)
+  for (let overlap = maxOverlap; overlap > 0; overlap -= 1) {
+    if (currentText.slice(-overlap) === incomingText.slice(0, overlap)) {
+      return currentText + incomingText.slice(overlap)
+    }
+  }
+
+  return currentText + incomingText
+}
+
 // 从 API 获取设备身份信息
 async function fetchDeviceIdentity(): Promise<DeviceIdentity | null> {
   try {
+    if (window.electron?.getDeviceIdentity) {
+      const data = await window.electron.getDeviceIdentity()
+      if (data) {
+        return {
+          deviceId: data.deviceId,
+          publicKeyPem: data.publicKeyPem,
+          privateKeyPem: data.privateKeyPem,
+          token: data.token,
+          scopes: data.scopes || ['operator.admin']
+        }
+      }
+    }
+
     const response = await fetch('/api/identity')
     if (response.ok) {
       const data = await response.json()
@@ -160,6 +195,29 @@ interface GatewayRequest {
   params?: any
 }
 
+interface SendChatOptions {
+  sessionKey: string
+  instruction: string
+  idempotencyKey?: string
+}
+
+interface AwaitAgentResponseOptions {
+  sessionId?: string
+  timeoutMs?: number
+}
+
+interface AwaitAgentResponseResult {
+  success: boolean
+  sessionId?: string
+  runId?: string
+  text?: string
+  error?: string
+}
+
+export function buildAgentSessionKey(agentId: string, sessionId: string = agentId): string {
+  return `agent:${agentId}:${sessionId}`
+}
+
 export class GatewayClient {
   private ws: WebSocket | null = null
   private connected: boolean = false
@@ -170,9 +228,78 @@ export class GatewayClient {
   private messageId: number = 0
   private connectResolve: ((value: void) => void) | null = null
   private connectReject: ((error: Error) => void) | null = null
+  private connectPromise: Promise<void> | null = null
+  private connectTimeout: ReturnType<typeof setTimeout> | null = null
   private challengeNonce: string | null = null
   private eventListeners: Set<EventListener> = new Set()
   private responseText: Map<string, string> = new Map() // runId -> accumulated text
+  private reconnectDelayMs: number = 1000
+  private reconnectAvailableAt: number = 0
+
+  private clearConnectTimeout() {
+    if (this.connectTimeout) {
+      clearTimeout(this.connectTimeout)
+      this.connectTimeout = null
+    }
+  }
+
+  private resetSocketState() {
+    if (this.ws) {
+      this.ws.onopen = null
+      this.ws.onclose = null
+      this.ws.onerror = null
+      this.ws.onmessage = null
+    }
+
+    this.ws = null
+    this.connected = false
+    this.authenticated = false
+    this.challengeNonce = null
+    this.clearConnectTimeout()
+  }
+
+  private resolveActiveConnect() {
+    this.clearConnectTimeout()
+    this.reconnectDelayMs = 1000
+    this.reconnectAvailableAt = 0
+
+    if (this.connectResolve) {
+      this.connectResolve()
+    }
+
+    this.connectResolve = null
+    this.connectReject = null
+    this.connectPromise = null
+  }
+
+  private rejectActiveConnect(error: Error) {
+    this.clearConnectTimeout()
+    this.connected = false
+    this.authenticated = false
+    this.challengeNonce = null
+    this.reconnectAvailableAt = Date.now() + this.reconnectDelayMs
+    this.reconnectDelayMs = Math.min(this.reconnectDelayMs * 2, 30000)
+
+    if (this.connectReject) {
+      this.connectReject(error)
+    }
+
+    this.connectResolve = null
+    this.connectReject = null
+    this.connectPromise = null
+  }
+
+  private armConnectTimeout() {
+    this.clearConnectTimeout()
+    this.connectTimeout = setTimeout(() => {
+      if (!this.authenticated) {
+        const socket = this.ws
+        this.resetSocketState()
+        socket?.close()
+        this.rejectActiveConnect(new Error('Gateway connect timeout'))
+      }
+    }, 15000)
+  }
 
   connect(): Promise<void> {
     if (this.connected && this.authenticated) {
@@ -180,12 +307,26 @@ export class GatewayClient {
       return Promise.resolve()
     }
 
-    return new Promise((resolve, reject) => {
+    if (this.connectPromise) {
+      return this.connectPromise
+    }
+
+    const waitMs = this.reconnectAvailableAt - Date.now()
+    if (waitMs > 0) {
+      return Promise.reject(new Error(`Gateway reconnect backoff in progress (${Math.ceil(waitMs / 1000)}s)`))
+    }
+
+    this.connectPromise = new Promise((resolve, reject) => {
       this.connectResolve = resolve
       this.connectReject = reject
 
       try {
+        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+          this.ws.close()
+        }
+
         this.ws = new WebSocket(GATEWAY_URL)
+        this.armConnectTimeout()
 
         this.ws.onopen = () => {
           console.log('Gateway WebSocket connected')
@@ -197,17 +338,16 @@ export class GatewayClient {
 
         this.ws.onerror = (error) => {
           console.error('Gateway WebSocket error:', error)
-          this.connected = false
-          this.authenticated = false
-          if (this.connectReject) {
-            this.connectReject(new Error('WebSocket connection failed'))
-          }
+          this.resetSocketState()
+          this.rejectActiveConnect(new Error('WebSocket connection failed'))
         }
 
         this.ws.onclose = (event) => {
           console.log('Gateway WebSocket disconnected:', event.code, event.reason)
-          this.connected = false
-          this.authenticated = false
+          this.resetSocketState()
+          if (this.connectPromise) {
+            this.rejectActiveConnect(new Error(`Gateway WebSocket disconnected: ${event.code}`))
+          }
         }
 
         this.ws.onmessage = (event) => {
@@ -220,11 +360,12 @@ export class GatewayClient {
           }
         }
       } catch (error) {
-        if (this.connectReject) {
-          this.connectReject(error as Error)
-        }
+        this.resetSocketState()
+        this.rejectActiveConnect(error as Error)
       }
     })
+
+    return this.connectPromise
   }
 
   private handleMessage(data: any) {
@@ -244,9 +385,7 @@ export class GatewayClient {
     if (data.type === 'res' && data.id === 'connect_1' && data.ok) {
       console.log('Gateway authenticated successfully')
       this.authenticated = true
-      if (this.connectResolve) {
-        this.connectResolve()
-      }
+      this.resolveActiveConnect()
       // 处理队列中的消息
       this.messageQueue.forEach(msg => this.sendMessage(msg))
       this.messageQueue = []
@@ -256,9 +395,8 @@ export class GatewayClient {
     // 认证失败或其他错误
     if (data.type === 'res' && data.id === 'connect_1' && !data.ok) {
       console.error('Gateway authentication error:', data.error)
-      if (this.connectReject) {
-        this.connectReject(new Error(data.error?.message || 'Gateway authentication failed'))
-      }
+      this.resetSocketState()
+      this.rejectActiveConnect(new Error(data.error?.message || 'Gateway authentication failed'))
       return
     }
 
@@ -286,7 +424,7 @@ export class GatewayClient {
 
         // 累积文本
         const currentText = this.responseText.get(runId) || ''
-        const newText = currentText + delta
+        const newText = mergeStreamText(currentText, delta)
         this.responseText.set(runId, newText)
 
         // 通知监听器
@@ -491,6 +629,44 @@ export class GatewayClient {
     this.ws.send(JSON.stringify(request))
   }
 
+  private async sendChatRequest({ sessionKey, instruction, idempotencyKey }: SendChatOptions): Promise<any> {
+    await this.connect()
+
+    return new Promise((resolve, reject) => {
+      const id = `msg_${++this.messageId}`
+
+      const payload: GatewayRequest = {
+        type: 'req',
+        id,
+        method: 'chat.send',
+        params: {
+          sessionKey,
+          message: instruction,
+          idempotencyKey: idempotencyKey || `msg_${Date.now()}`
+        }
+      }
+
+      if (this.ws?.readyState === WebSocket.OPEN) {
+        console.log('Sending chat.send request:', payload)
+        this.ws.send(JSON.stringify(payload))
+        this.resolveQueue.set(id, resolve)
+        this.rejectQueue.set(id, reject)
+
+        setTimeout(() => {
+          if (this.resolveQueue.has(id)) {
+            console.log('Request timeout for:', id)
+            this.resolveQueue.delete(id)
+            this.rejectQueue.delete(id)
+            reject(new Error('Request timeout'))
+          }
+        }, 60000)
+      } else {
+        console.error('WebSocket not open, readyState:', this.ws?.readyState)
+        reject(new Error('WebSocket not open'))
+      }
+    })
+  }
+
   private sendMessage(message: WSMessage): Promise<any> {
     return new Promise((resolve, reject) => {
       const id = `msg_${++this.messageId}`
@@ -534,50 +710,14 @@ export class GatewayClient {
     })
   }
 
-  async sendMessageToAgent(agentId: string, instruction: string): Promise<ClientResponse> {
-    const sessionKey = `agent:${agentId}:${agentId}`
+  async sendMessageToAgent(agentId: string, instruction: string, sessionId?: string): Promise<ClientResponse> {
+    const sessionKey = buildAgentSessionKey(agentId, sessionId)
     const idempotencyKey = `msg_${Date.now()}`
 
     console.log('sendMessageToAgent called:', { agentId, sessionKey, instruction })
 
     try {
-      console.log('Connecting to gateway...')
-      await this.connect()
-      console.log('Gateway connection established')
-
-      const response = await new Promise<any>((resolve, reject) => {
-        const id = `msg_${++this.messageId}`
-
-        const payload: GatewayRequest = {
-          type: 'req',
-          id,
-          method: 'chat.send',
-          params: {
-            sessionKey,
-            message: instruction,
-            idempotencyKey
-          }
-        }
-
-        if (this.ws?.readyState === WebSocket.OPEN) {
-          console.log('Sending chat.send request:', payload)
-          this.ws.send(JSON.stringify(payload))
-          this.resolveQueue.set(id, resolve)
-          this.rejectQueue.set(id, reject)
-
-          setTimeout(() => {
-            if (this.resolveQueue.has(id)) {
-              console.log('Request timeout for:', id)
-              this.resolveQueue.delete(id)
-              this.rejectQueue.delete(id)
-              reject(new Error('Request timeout'))
-            }
-          }, 60000)
-        } else {
-          console.error('WebSocket not open, readyState:', this.ws?.readyState)
-          reject(new Error('WebSocket not open'))
-        }
-      })
+      const response = await this.sendChatRequest({ sessionKey, instruction, idempotencyKey })
 
       console.log('chat.send response:', response)
 
@@ -595,14 +735,143 @@ export class GatewayClient {
     }
   }
 
+  async awaitAgentResponse(
+    agentId: string,
+    instruction: string,
+    options: AwaitAgentResponseOptions = {}
+  ): Promise<AwaitAgentResponseResult> {
+    const sessionId = options.sessionId || `${agentId}-${Date.now().toString(36)}`
+    const sessionKey = buildAgentSessionKey(agentId, sessionId)
+    const timeoutMs = options.timeoutMs ?? 90000
+
+    return new Promise(async (resolve) => {
+      let latestText = ''
+      let resolvedRunId: string | undefined
+      let sawLifecycle = false
+      let finished = false
+      let chatFallbackTimer: ReturnType<typeof setTimeout> | null = null
+
+      const cleanup = () => {
+        if (chatFallbackTimer) {
+          clearTimeout(chatFallbackTimer)
+          chatFallbackTimer = null
+        }
+        clearTimeout(timeoutTimer)
+        removeListener()
+      }
+
+      const finish = (result: AwaitAgentResponseResult) => {
+        if (finished) return
+        finished = true
+        cleanup()
+        resolve(result)
+      }
+
+      const armChatFallback = () => {
+        if (chatFallbackTimer) {
+          clearTimeout(chatFallbackTimer)
+        }
+
+        if (sawLifecycle) {
+          return
+        }
+
+        chatFallbackTimer = setTimeout(() => {
+          const text = latestText.trim()
+          finish({
+            success: text.length > 0,
+            sessionId: sessionKey,
+            runId: resolvedRunId,
+            text,
+            error: text.length > 0 ? undefined : 'Agent 未返回可用内容'
+          })
+        }, 1200)
+      }
+
+      const timeoutTimer = setTimeout(() => {
+        finish({
+          success: false,
+          sessionId: sessionKey,
+          runId: resolvedRunId,
+          text: latestText.trim() || undefined,
+          error: '等待 Agent 优化提示词超时'
+        })
+      }, timeoutMs)
+
+      const removeListener = this.addEventListener((event) => {
+        if (event.sessionKey !== sessionKey) {
+          return
+        }
+
+        if (resolvedRunId && event.runId !== resolvedRunId) {
+          return
+        }
+
+        if (!resolvedRunId && event.runId) {
+          resolvedRunId = event.runId
+        }
+
+        if ((event.type === 'agent' || event.type === 'chat') && event.text) {
+          latestText = event.text
+          armChatFallback()
+          return
+        }
+
+        if (event.type === 'lifecycle') {
+          sawLifecycle = true
+
+          if (event.phase === 'error') {
+            finish({
+              success: false,
+              sessionId: sessionKey,
+              runId: resolvedRunId,
+              text: latestText.trim() || undefined,
+              error: latestText.trim() || 'Agent 优化提示词失败'
+            })
+            return
+          }
+
+          if (event.phase === 'complete' || event.phase === 'end') {
+            const text = latestText.trim()
+            finish({
+              success: text.length > 0,
+              sessionId: sessionKey,
+              runId: resolvedRunId,
+              text,
+              error: text.length > 0 ? undefined : 'Agent 未返回可用内容'
+            })
+          }
+        }
+      })
+
+      try {
+        const response = await this.sendChatRequest({
+          sessionKey,
+          instruction,
+          idempotencyKey: `await_${Date.now()}`
+        })
+
+        if (response?.runId) {
+          resolvedRunId = response.runId
+        }
+      } catch (error) {
+        finish({
+          success: false,
+          sessionId: sessionKey,
+          error: error instanceof Error ? error.message : '发送优化请求失败'
+        })
+      }
+    })
+  }
+
   disconnect() {
-    if (this.ws) {
-      this.ws.close()
-      this.ws = null
-      this.connected = false
-      this.authenticated = false
-      this.messageQueue = []
-    }
+    const socket = this.ws
+    this.resetSocketState()
+    this.connectResolve = null
+    this.connectReject = null
+    this.connectPromise = null
+    this.messageQueue = []
+    socket?.close()
   }
 
   isConnected(): boolean {

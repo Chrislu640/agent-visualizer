@@ -55,6 +55,13 @@ interface ElectronAPI {
   getSessions: () => Promise<SessionData[]>
   getGatewayLogs: (lines?: number) => Promise<string[]>
   watchLogs: () => Promise<boolean>
+  getDeviceIdentity: () => Promise<{
+    deviceId: string
+    publicKeyPem: string
+    privateKeyPem: string
+    token: string
+    scopes?: string[]
+  } | null>
   onLogChanged: (callback: (data: { path: string }) => void) => void
   openPath: (path: string) => Promise<{ success: boolean; error?: string }>
   showInFinder: (path: string) => Promise<{ success: boolean; error?: string }>
@@ -78,6 +85,14 @@ interface ElectronAPI {
   getAgentDocuments: (agentId: string) => Promise<{ success: boolean; documents?: { name: string; path: string; size: number; exists: boolean }[]; error?: string }>
   getAgentDocument: (agentId: string, docName: string) => Promise<{ success: boolean; content?: string; exists?: boolean; error?: string }>
   setAgentDocument: (agentId: string, docName: string, content: string) => Promise<{ success: boolean; error?: string }>
+  // 文生图
+  textToImageOptimize: (agentId: string, description: string) => Promise<{ success: boolean; optimizedPrompt?: string; error?: string }>
+  textToImageGenerate: (prompt: string, originalDescription: string) => Promise<{ success: boolean; image?: GeneratedImage; error?: string }>
+  textToImageList: () => Promise<GeneratedImage[]>
+  textToImageDelete: (id: string) => Promise<{ success: boolean; error?: string }>
+  textToImageCheckAuth: () => Promise<{ isAuthenticated: boolean; error?: string }>
+  textToImageOpenLogin: () => Promise<{ success: boolean; error?: string }>
+  onTextToImageProgress: (callback: (message: string) => void) => () => void
 }
 
 declare global {
@@ -155,6 +170,24 @@ export interface Conversation {
   messages: Message[]
   createdAt: number
   updatedAt: number
+}
+
+// ========== 文生图相关类型 ==========
+
+export interface GeneratedImage {
+  id: string
+  prompt: string
+  originalDescription: string
+  filePath: string
+  createdAt: number
+  status: 'generating' | 'complete' | 'error'
+  error?: string
+}
+
+export interface TextToImageStatus {
+  phase: 'idle' | 'optimizing' | 'generating' | 'downloading' | 'complete' | 'error'
+  message: string
+  progress?: number
 }
 
 export type { Agent, SubagentRun, SessionEvent, SessionData, ElectronAPI }

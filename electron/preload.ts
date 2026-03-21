@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('electron', {
   getSessions: () => ipcRenderer.invoke('get-sessions'),
   getGatewayLogs: (lines?: number) => ipcRenderer.invoke('get-gateway-logs', lines),
   watchLogs: () => ipcRenderer.invoke('watch-logs'),
+  getDeviceIdentity: () => ipcRenderer.invoke('get-device-identity'),
   onLogChanged: (callback: (data: { path: string }) => void) => {
     ipcRenderer.on('log-changed', (_, data) => callback(data))
   },
@@ -44,4 +45,24 @@ contextBridge.exposeInMainWorld('electron', {
   getAgentDocument: (agentId: string, docName: string) => ipcRenderer.invoke('get-agent-document', agentId, docName),
   // 写入代理文档
   setAgentDocument: (agentId: string, docName: string, content: string) => ipcRenderer.invoke('set-agent-document', agentId, docName, content),
+
+  // ========== 文生图 API ==========
+  // 优化提示词
+  textToImageOptimize: (agentId: string, description: string) => ipcRenderer.invoke('text-to-image:optimize', agentId, description),
+  // 执行图片生成
+  textToImageGenerate: (prompt: string, originalDescription: string) => ipcRenderer.invoke('text-to-image:generate', prompt, originalDescription),
+  // 获取历史图片列表
+  textToImageList: () => ipcRenderer.invoke('text-to-image:list'),
+  // 删除图片
+  textToImageDelete: (id: string) => ipcRenderer.invoke('text-to-image:delete', id),
+  // 检查 Gemini 登录状态
+  textToImageCheckAuth: () => ipcRenderer.invoke('text-to-image:check-auth'),
+  // 准备受控 Chrome 会话
+  textToImageOpenLogin: () => ipcRenderer.invoke('text-to-image:open-login'),
+  // 监听进度更新
+  onTextToImageProgress: (callback: (message: string) => void) => {
+    const listener = (_: any, message: string) => callback(message)
+    ipcRenderer.on('text-to-image:progress', listener)
+    return () => ipcRenderer.removeListener('text-to-image:progress', listener)
+  },
 })
